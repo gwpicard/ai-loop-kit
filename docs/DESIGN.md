@@ -144,13 +144,10 @@ guardrails; `Smoke command` exercises the real artefact during the batch
 pass.
 
 With a Test files command set, the guard refuses the full Test command in
-all four roles: builder, reviewer, test writer and pass. The full suite is
-reserved for merge and drain.
-At merge, targeted tests and the Check command
-run unless a full suite is due. `Full suite every` defaults to four merges;
-setting it to one runs the full suite at every merge. Without a Test files
-command containing `{files}`, every merge runs the full suite. A merge also
-runs the full suite if the issue has no posted list of locked test modules.
+builder, reviewer, test writer and pass sessions. Merge runs targeted tests
+and the Check command, using the full suite every fourth merge by default.
+`Full suite every` set to one requests a full suite at every merge. Missing
+`{files}` or locked test modules also require a full suite.
 
 Targeted selection also includes tests that import changed Python modules,
 including test support files, and importers of any selected test module.
@@ -169,32 +166,27 @@ failing modules present on the loop branch head with the Test files command.
 Without selectable modules or a Test files command, it runs the full Test
 command there instead.
 
-Merge and drain events also record each supervisor command's candidate,
-category, selected modules, reason, duration and outcome. The existing report
-shows invocations and elapsed command time, keeping reported test totals
-separate from unknown counts. Selected modules do not prove how many tests ran.
-This accounting covers supervisor commands, not model sessions.
+Supervisor merge and drain events record command candidates, categories,
+selections, reasons, durations and outcomes. The report distinguishes
+invocations and reported test totals from unknown counts; it excludes
+session commands.
 
-A merge retry reuses its last successful checks only for the same candidate,
-loop head, commands, selection, settings, build folder and cache path, with
-clean project and check trees. It still checks permissions, locks and review.
-Failed, timed-out or unverified commands supply no pass. A changed input
-requires another run; the final drain always runs its checks.
+A merge retry reuses only a completed pass with matching candidate, loop head,
+commands, selection, settings, build folder and cache path, and clean project
+and check trees. It still checks permissions, locks and review.
 
 Failures isolated to the issue return to the builder with diagnostics, any
 hung-test stack and, when modules can be selected, a targeted rerun command.
 Shared failures are listed separately; if no new failure can be isolated,
 the issue parks. Two merge test fix rounds are available apart from the review limit.
-The drain always runs the full suite before the pass and final pull request.
 A regression outside the targeted tests may reach the loop branch before
 the next full run finds it.
 
-The fails-first step runs the locked tests. `loop check` and the builder's
-Stop hook run tests selected from locked files and changes since the session's
-start commit, then the Check command. Failures block completion. A clean pass records the
-commit and selection inputs in the build's temporary folder. Stop reuses it
-at the same HEAD with a clean tree and matching inputs, and records it for
-the session.
+The fails-first step runs locked tests. `loop check` and the builder's Stop
+hook select locked files and changes since the session's start commit, then
+run the Check command. Failures block completion. Stop reuses a clean pass
+from the build's temporary folder at the same HEAD with matching inputs,
+and records it for the session.
 
 Flow reuses that record at the same HEAD or runs targeted checks in a fresh
 checkout. Reviewers read Stop's result, running checks only to verify findings.
