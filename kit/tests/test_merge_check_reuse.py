@@ -70,7 +70,17 @@ class MergeCheckReuseTest(unittest.TestCase):
                    (marker, marker))
         fixture.merge.configure(**{'Test files command': command})
         fixture.candidate()
-        self.assertTrue(fixture.run_merge()['ok'])
+        run = subprocess.run
+
+        def without_disk_delay(args, **kwargs):
+            if args[:2] == [sys.executable, '-c']:
+                args = list(args)
+                args[2] = args[2].replace('import merge;', 'import merge; merge.common.sleep = lambda seconds: None;')
+            return run(args, **kwargs)
+
+        # Exercise the real retry and commands without waiting for imaginary disk recovery.
+        with mock.patch.object(subprocess, 'run', side_effect=without_disk_delay):
+            self.assertTrue(fixture.run_merge()['ok'])
         self.assertEqual([r['category'] for r in fixture.rows()],
                          ['Prepare', 'Test files', 'Test files', 'Check'])
         records = [c for e in fixture.events() for c in e.get('commands', [])]
