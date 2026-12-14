@@ -47,7 +47,9 @@ hook also refuses:
 
 Issue branches reach the loop branch only through `merge.py`. It merges the
 reviewed commit, or a conflict-free merge of it with the current loop branch,
-after a full test run on that exact commit, and refuses a diff that touches a
+after the applicable checks on that exact candidate. Test selection,
+full-suite cadence and final drain checks follow
+[kit/README.md](../../kit/README.md). The merge refuses a diff that touches a
 protected path, a workflow, a lockfile or manifest, a settings file or an
 existing test, unless the issue names that path.
 

@@ -22,6 +22,9 @@ One or two sentences: what changes for the user, and why.
 
 The oracle: the command, render or measurement that shows the work is right.
 If nothing can show it, say so; the first issue then builds that check.
+For an approved observation that needs no regression test, put
+`Verification: non-test` in this section and name the inputs, observation and
+expected result. Omit that marker for normal test-based verification.
 
 ## Hands-on check
 

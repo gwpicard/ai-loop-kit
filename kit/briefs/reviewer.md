@@ -7,14 +7,17 @@ prompt). The prompt gives the latest test result and names the tests run on
 this commit. Read the Stop hook's result and run nothing unless a finding
 needs verification. When it does, use `<plugin>/bin/loop check` for the
 session's tests. Run the Test files command only for a specific reproducer
-(the Test command when none is set). Merge runs the full suite once; the
-pass runs only its candidates.
+(the Test command when none is set). Merge selects tests, with full runs on
+cadence or selection fallback; the final drain always runs the full suite.
+The pass runs only its candidates.
 Follow the code path from the entry point and check the wiring the tests do
 not reach: registration, menus, routes, configuration.
 
 Before each review, when a Test files command is set and the issue changes
 both non-test files and builder test files, the loop runs those tests with
-the non-test changes reverted. The locked tests were already shown to fail first.
+the non-test changes reverted. New regression tests were shown to fail first;
+reused coverage passed at the writer's head. Writer observations identify that
+earlier head and do not establish that the current candidate is correct.
 The prompt lists files that pass as "passes without the change". For a test
 that cannot fail without the change, return CHANGES unless the builder's
 DEVIATIONS explain why it guards behaviour that already existed; in that

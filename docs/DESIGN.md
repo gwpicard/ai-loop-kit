@@ -104,7 +104,22 @@ The test writer starts from the issue's acceptance criteria and writes
 tests through the entry point a person or caller actually uses. The loop
 proves they fail on the base before building. A meaningful assertion failure,
 or a missing module or symbol that the issue introduces, counts; a broken
-test command does not. Criteria already satisfied need no new test.
+test command does not. All reported tests must be committed.
+
+When adequate coverage exists, the writer can identify its criteria, evidence
+and reason for reuse with the full current writer commit. Flow runs those
+modules and requires a pass. An approved non-test oracle uses the same evidence
+handoff without a test list; the issue must explicitly opt in under How an
+agent checks it and name the observation. Neither route permits writer edits
+or grants implementation authority. Missing verification uses the existing park.
+
+Flow validates these handoffs after the writer finishes. Stop no longer demands
+a new file. The existing TESTS reply still means new regression coverage with
+fails-first proof, not an implicit reuse claim. Reuse/oracle handoffs are saved
+with the existing writer-handoff comment. Unreviewed reuse/oracle work is reassessed
+by a fresh writer after a restart; an already approved exact-head merge keeps
+its existing retry route. Fresh review receives the writer's observations and checks the current
+candidate; a well-formed model claim alone is not proof of correct behaviour.
 
 The builder implements the smallest change and commits it. The guard locks
 the test writer's tests and existing tests. A permitted existing test path
@@ -119,14 +134,12 @@ using renders or measurements where appropriate. A review verdict names
 the exact head commit. Fixes receive another review, within the configured
 round limit. Verified reviewer follow-ups may become inbox issues.
 
-Before each review, the revert check examines builder-added or changed
-test files outside the locked set when a Test files command is configured
-and non-test files also changed. In a scratch checkout, it restores the
-non-test files to the branch base and runs each selected test file. The
-reviewer receives the files that pass without the implementation and any
-unverified results. Such a passing test requires changes unless the recorded
-deviations explain that it guards existing behaviour. This checks whether
-the builder's tests actually depend on the change they claim to prove.
+Before review, when a Test files command is configured and non-test files
+changed, builder test files outside the writer's locked set are checked
+with the non-test changes reverted in a scratch checkout. A test that still
+passes does not demonstrate the implementation. The reviewer must reject that
+claim unless recorded deviations explain existing-behaviour coverage, and
+investigate unverified runs. The reference describes the selection rules.
 
 `kit/scripts/merge.py` checks the diff permissions, test lock and posted
 review before merging. It tests the exact commit and requires the reviewed
@@ -144,23 +157,15 @@ guardrails; `Smoke command` exercises the real artefact during the batch
 pass.
 
 With a Test files command set, the guard refuses the full Test command in
-all four roles: builder, reviewer, test writer and pass. The full suite is
-reserved for merge and drain.
-At merge, targeted tests and the Check command
-run unless a full suite is due. `Full suite every` defaults to four merges;
-setting it to one runs the full suite at every merge. Without a Test files
-command containing `{files}`, every merge runs the full suite. A merge also
-runs the full suite if the issue has no posted list of locked test modules.
+builder, reviewer, test writer and pass sessions. Merge runs targeted tests
+and the Check command, using the full suite every fourth merge by default.
+`Full suite every` set to one requests a full suite at every merge. Missing
+`{files}` or locked test modules also require a full suite.
 
-Targeted selection also includes tests that import changed Python modules,
-including test support files, and importers of any selected test module.
-It parses imports without running project code. Other languages and invalid
-Python use mentions of the changed file's base name without its extension.
-When the selection exceeds 40 modules, the merge runs the full suite.
-Session checks retain all locked and changed test modules, then add importing
-tests in selection order until the cap is reached. Locked and changed tests
-may exceed the cap. The merge log and build
-note list extra modules and why each was selected.
+Targeted selection follows changed files and their importing tests. Merge
+uses the full suite above 40 selected modules. Session checks retain locked
+and changed tests even above that cap. The log explains the selection; the
+reference documents import routing and fallback rules.
 
 Merge events record whether the full suite ran. The merge gate reads that
 history after a restart and resets the count after a successful full merge
@@ -169,30 +174,23 @@ failing modules present on the loop branch head with the Test files command.
 Without selectable modules or a Test files command, it runs the full Test
 command there instead.
 
+Supervisor check events record command candidates, categories,
+selections, reasons, durations and outcomes. The report distinguishes
+invocations and reported test totals from unknown counts; it excludes
+session commands.
+
 Failures isolated to the issue return to the builder with diagnostics, any
 hung-test stack and, when modules can be selected, a targeted rerun command.
 Shared failures are listed separately; if no new failure can be isolated,
 the issue parks. Two merge test fix rounds are available apart from the review limit.
-The drain always runs the full suite before the pass and final pull request.
 A regression outside the targeted tests may reach the loop branch before
 the next full run finds it.
 
-The fails-first step runs the locked tests. `loop check` and the builder's
-Stop hook run tests selected from locked files and changes since the session's
-start commit, then the Check command. Failures block completion. A clean pass records the
-commit and selection inputs in the build's temporary folder. Stop reuses it
-at the same HEAD with a clean tree and matching inputs, and records it for
-the session.
-
-Flow reuses that record at the same HEAD or runs targeted checks in a fresh
-checkout. Reviewers read Stop's result, running checks only to verify findings.
-The pass validates candidate failing tests with targeted checks and the Check command.
-
-`loop check`, the builder's Stop hook and flow's tests step limit the Test
-files command to one third of `Session minutes`, with a ten-minute minimum.
-A timeout warns that the command may be running more than the named files.
-These checks reuse the timeout at that worktree and HEAD without running
-commands; flow reports it in events, logs and review. Merge keeps its existing test policy.
+`loop check` and builder Stop run targeted tests and Check. Stop reuses a saved
+clean pass only at the same commit with matching inputs; flow reuses Stop's
+record at that head or checks a fresh checkout. Targeted timeouts are retained
+at that build/HEAD and reported to review. The reference gives command budgets
+and retry rules.
 
 ## Boundaries and recovery
 
@@ -256,6 +254,12 @@ red-team checks with failing tests, rubric, lessons, and simplify and
 reconcile. The pass reports findings rather than editing product code.
 Confirmed defects become inbox issues with reproducing tests. One open
 simplification issue collects later findings.
+
+Later passes cover changes since the previous completed pass, naming the
+range, changed files and loop issues. Default-branch-only movement retains
+that report while drain checks and summary refresh still apply. Failed passes
+leave their range unfinished and retryable. Runtime context supplies the
+restriction; the first pass retains its original requests.
 
 The final pull request records evidence, risk, deviations needing
 confirmation and hands-on checks. You decide whether to merge it. The loop

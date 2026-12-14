@@ -4,10 +4,10 @@ from unittest import mock
 
 import common
 import loop
-from kit.tests.test_loop import LoopTest as _LoopTest, issue, setUpModule, tearDownModule  # noqa: F401
+from kit.tests.test_loop import LoopFixture, issue
 
 
-class BoardFailureAfterClaim(_LoopTest):
+class BoardFailureAfterClaim(LoopFixture):
     def test_issue_is_built_after_a_failed_board_write(self):
         self.world([issue(2)])
         real, calls, sleeps = loop.write_board, [], []

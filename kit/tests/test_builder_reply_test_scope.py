@@ -73,7 +73,6 @@ class BuilderReplyTestScopeTest(FakeGh):
         self.assertIn("loop check", text)
         self.assertIn("DEVIATIONS", text)
         self.assertIn("full suite", text.lower())
-        self.assertRegex(text.lower(), r"\bmerge runs (?:the full suite|it)\b")
 
     def assert_rule_after_replies(self, prompt, replies):
         block = "The person's replies to the last park:\n" + "\n---\n".join(replies) + "\n"
@@ -119,13 +118,6 @@ class BuilderReplyTestScopeTest(FakeGh):
         prompt = calls[-1]["prompt"]
         self.assertIn(FULL_SUITE_REPLY, prompt)
         self.assertNotRegex(prompt.lower(), SCOPE_RULE)
-
-    def test_builder_brief_states_the_rule_next_to_the_test_scope_park_rule(self):
-        text = Path(flow.BRIEFS, "builder.md").read_text()
-        paragraphs = [" ".join(part.split()) for part in re.split(r"\n\s*\n", text)]
-        anchor = "Never park to ask for a longer test limit or a wider test scope."
-        index = next(i for i, paragraph in enumerate(paragraphs) if anchor in paragraph)
-        self.assert_scope_rule(" ".join(paragraphs[max(0, index - 1):index + 2]))
 
 
 if __name__ == "__main__":

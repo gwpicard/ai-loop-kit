@@ -51,13 +51,15 @@ Ask Claude to start the loop, or from the project root:
     mkdir -p .loop && nohup <plugin>/bin/loop run > .loop/loop.out 2>&1 &
 
 `<plugin>/bin/loop stop` stops it, and it stops by itself after 12 idle
-hours. For each ready issue the loop writes failing tests first in one
-session, has a builder make them pass in another, has a reviewer check every
-acceptance criterion in a third, and merges through `merge.py` only after the
-full Test command passes on the exact commit. With `Parallel: N` it builds up
-to N issues at once.
+hours. For each ready issue an independent writer establishes verification:
+new regression tests, adequate existing coverage or an approved non-test
+observation. A builder implements the change, a fresh reviewer checks every
+acceptance criterion, and the loop merges through `merge.py` only after the
+configured checks pass on the exact commit. With `Parallel: N` it builds up to
+N issues at once.
 
-When the queue drains, an end-of-loop pass reads the whole batch (drift from
+When the queue drains, an end-of-loop pass reads the batch since its previous
+completed pass (drift from
 the plan, red-team tests, readability, lessons, simplification) and the loop
 opens one pull request into your default branch.
 
@@ -74,8 +76,9 @@ reply to the next build.
 By code, in `merge.py`, the authoritative line:
 
 - The loop merges issues only through `merge.py`; in the loop's sessions the hook refuses `gh` and `git merge`; branch protection on the default branch stops other routes. `merge.py` merges the reviewed
-  commit, or a conflict-free merge of it, after a full test run on that exact
-  commit.
+  commit, or a conflict-free merge of it, after checks on that exact commit.
+  Merges select tests, with full runs on cadence or selection fallback; the
+  final drain always runs the full suite.
 - A diff that touches a protected path, a workflow, a lockfile, a settings
   file or an existing test is refused, unless the issue names that path.
 - The loop never merges into the default branch. It opens a pull request.

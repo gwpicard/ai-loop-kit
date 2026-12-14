@@ -254,6 +254,12 @@ deviations and build timings without a session or GitHub writes. The drain
 includes the same text under `What changed` near
 the top of the final pull request body.
 
+The report also lists supervisor merge and drain command invocations, their
+candidate, selection reason, modules, duration and outcome. It shows reported
+test totals where available and marks unknown totals explicitly. Module
+selections are not test execution counts; session commands are outside this
+accounting. Older events without command records cannot supply these counts.
+
 When a park's permission question ends with `?` and names test paths, a
 collaborator can reply "yes", whatever verb the question uses. The loop adds
 each path the stops list permits to the issue's
@@ -282,7 +288,7 @@ the merge runs the full Test command.
 The merge's log line and build note list extra modules with the import or
 base-name mention that selected each one. Each run uses
 `merge.py`'s fresh checkout of the reviewed commit. Path checks and the test
-lock run first, so a refusal costs no test run.
+lock run first, so a diff or test-lock refusal costs no test run.
 
 The merge count comes from `.loop/events.jsonl`, where each merge records
 `full_suite`, and survives restarts. A successful full merge run or drain
@@ -305,8 +311,16 @@ that cover the issue.
 The drain always runs the full suite before the pass and final pull request.
 A regression outside the targeted tests may be found only at the next full run.
 
-The tests are proven to fail with the Test files command, by assertion, on
-the locked files only. The builder runs the Test files command while it works.
+New regression tests are proven to fail with the Test files command on the
+locked files only. Adequate existing coverage can instead pass at the writer's
+head. An approved non-test oracle needs `Verification: non-test` under the
+issue's How an agent checks it section and concrete observation instructions.
+The writer names the criteria, evidence and reason no new regression is needed,
+bound to its actual commit. Flow validates the handoff; fresh review checks
+the current candidate. See the [writer brief](briefs/test-writer.md) for the
+reply format. Unreviewed reuse/oracle observations are reassessed after a restart.
+These routes leave merge cadence and the no-locked-tests full-suite fallback
+unchanged. The builder runs the Test files command while it works.
 The Stop hook runs the same selection as `loop check`, then the Check
 command. It records which tests ran. After the
 builder or a fix pass, the loop reuses that result if it was for the head
@@ -381,13 +395,13 @@ drain, or a load or memory deferral.
 
 ## What each issue gets
 
-- **Tests first.** A test writer commits tests from the acceptance criteria
-  before any code. They must fail by assertion at the base commit, run with the
-  Test files command on the locked files only; if they pass or fail on a
-  syntax error, the writer is asked once to fix them, then the issue is parked.
+- **Independent verification.** The writer supplies committed regression tests,
+  adequate existing coverage or an explicitly approved non-test observation.
+  New regressions need meaningful fails-first proof; reused tests must pass.
+  Invalid handoffs get one correction attempt, then the issue parks.
 - **Stop hooks.** The builder cannot end a session while the Test or Check
-  command fails (three blocks at most); the test writer cannot end one
-  without a new test file (two at most).
+  command fails (three blocks at most). Flow validates the writer's completed
+  handoff without a compulsory-new-file Stop rule.
 - **Build note.** After the merge, the issue and the pull request get a
   `## Built` note: what changed and why, deviations, the merge and files.
 - **Restart history.** A restarted builder reads earlier review rounds and
@@ -409,6 +423,19 @@ commands pass on the loop branch, it runs one pass before it opens or
 refreshes the pull request. Each session is fresh, reads the loop branch in
 a temporary worktree and is told not to edit tracked files; the guard hook
 blocks this best-effort.
+
+The first pass starts from the default branch. Later passes receive
+`git diff <since>...HEAD`, the changed files and an instruction to review only
+that range, following surrounding code where needed. The report names the
+start and selected head and lists loop issues in the range, excluding commits
+already on the default branch. Scope is supplied in generated context, so
+the role briefs and first-pass requests remain unchanged.
+
+A merge of the default branch alone does not repeat the advisory pass. The
+full drain check still runs and the summary can refresh for the new head.
+A failed or unfinished pass does not advance the completed-range boundary:
+the next drain retries that range. Missing or non-ancestor saved heads fall
+back to the default branch rather than silently accepting an unknown range.
 
 - Smoke: the `Smoke command`, if set.
 - Drift: the batch diff against `AGENTS.md` (rules, budgets, duplication).

@@ -66,12 +66,18 @@ def fix_rounds(texts):
     return max(0, len({n for t in texts for n in re.findall(r"^## Review, round (\d+)", t, re.M)}) - 1)
 
 
+def batch_issues(project, since, head):
+    """Loop pieces in this range, excluding commits already on the default branch."""
+    log = git(["log", "--first-parent", "--format=%s", "%s..%s" % (since, head),
+               "--not", "origin/" + common.default_branch(project)], cwd=project, check=False)
+    return sorted({int(n) for n in re.findall(r"^Issue (\d+)\b", log, re.M)})
+
+
 def batch_lines(project, since, loop, notes=None, head=None):
     # one line per issue merged since `since`: build note title, fix rounds, parks, deviations;
     # `notes` collects each build note whole
-    log = git(["log", "--format=%s", "%s..%s" % (since, head or "origin/" + loop)], cwd=project, check=False)
     lines = []
-    for n in sorted({int(m) for m in re.findall(r"^Issue (\d+)", log, re.M)}):
+    for n in batch_issues(project, since, head or "origin/" + loop):
         info = json.loads(gh(["issue", "view", str(n), "--json", "title,body,comments"]))
         prs = json.loads(gh(["pr", "list", "--head", "issue/%d" % n, "--state", "all", "--json", "comments"]))
         texts = [c.get("body") or "" for c in info["comments"] + [c for p in prs for c in p["comments"]]]
@@ -117,6 +123,11 @@ def _pass(project, settings, since, tree, r):
     context = "\n\nLoop branch: %s\nTest command: %s\nRed-team surfaces: %s\n%sBatch diff: git diff %s...HEAD\n" % (
         settings["Loop branch"], test, json.dumps(settings.get("Red-team surfaces", [])),
         "Check command: %s\n" % check if check else "", since)
+    if since != "origin/" + common.default_branch(project):
+        r["since"] = git(["rev-parse", since], cwd=tree)
+        files = git(["diff", "--name-only", "-z", since + "...HEAD"], cwd=tree).strip("\0").split("\0")
+        context += ("Review only the changes in that range. Inspect surrounding code as needed "
+                    "to establish their effects.\nChanged files: %s\n" % json.dumps([f for f in files if f]))
     def ask(name, extra=""):  # at most 9 calls: drift, rubric, four red teams, confirm, lessons, simplify
         r["sessions"] += 1
         try:
@@ -216,5 +227,6 @@ def _pass(project, settings, since, tree, r):
 
 def markdown(r):
     show = lambda v: "\n".join("- " + (": ".join(x[:2]) if isinstance(x, tuple) else x) for x in v) or "none"
-    return "## End-of-loop pass (%d sessions)\n\n### Smoke\n\n%s\n\n" % (r["sessions"], r["smoke"]) + "\n\n".join(
+    scope = "Since `%s`.\n\n" % r["since"] if r.get("since") else ""
+    return "## End-of-loop pass (%d sessions)\n\n%s### Smoke\n\n%s\n\n" % (r["sessions"], scope, r["smoke"]) + "\n\n".join(
         "### %s\n\n%s" % (title, show(r[key])) for key, title in TITLES)

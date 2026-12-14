@@ -4,10 +4,11 @@ import unittest
 from unittest import mock
 
 import loop
-from kit.tests.test_loop_failed_crash_comment import FailedCrashComment as _Base, setUpModule, tearDownModule  # noqa: F401
+from kit.tests.test_loop import LoopFixture
+from kit.tests.test_loop_failed_crash_comment import assert_issue_not_stranded
 
 
-class FailedCrashCommentWithPolling(_Base):
+class FailedCrashCommentWithPolling(LoopFixture):
     def setUp(self):
         super().setUp()
         real_run = subprocess.run
@@ -19,6 +20,9 @@ class FailedCrashCommentWithPolling(_Base):
         patcher = mock.patch.object(subprocess, "run", run_polling)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_loop_ends_and_issue_is_not_stranded(self):
+        assert_issue_not_stranded(self)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,25 @@ def changes(project, base, head):
     return rows
 
 
+def execution_lines(events, candidates, issues):
+    """Render recorded executions; selected modules are not test totals."""
+    records = [e for e in events if e.get("kind") == "check" and (
+        (e.get("stage") in ("merge", "merge-baseline") and e.get("issue") in issues)
+        or (e.get("stage") == "drain" and e.get("head") in candidates))]
+    if not records:
+        return ["Supervisor checks: execution counts and test totals unavailable (no command records)."]
+    lines = ["Supervisor checks: %d command invocations recorded, %.3fs." % (
+        len(records), sum(c["seconds"] for c in records))]
+    for record in records:
+        tests = ("%d tests reported" % record["tests"] if record.get("tests") is not None else
+                 "tests unknown (not reported)") if record["category"] in ("Test", "Test files") else ""
+        lines.append("  %s %s %s: %s, %.3fs%s; %s; modules: %s" % (
+            record["stage"], record["head"][:10], record["category"], record["outcome"], record["seconds"],
+            "; " + tests if tests else "", " ".join(record.get("reason", "").split()),
+            ", ".join(record.get("selected", [])) or "not selected"))
+    return lines
+
+
 def render(project, settings):
     base, head = "origin/" + common.default_branch(project), "origin/" + settings["Loop branch"]
     commits, seen = [], set()
@@ -102,6 +121,9 @@ def render(project, settings):
                       listed("%s=%d" % pair for pair in sorted(rules.items())), minutes)]
     lines[5] += listed(sorted(allowed))
     lines.insert(7, "test support files changed: " + (", ".join(support) or "none"))
+    candidates = set(git(["rev-list", base + ".." + head], cwd=project).splitlines())
+    candidates.add(git(["rev-parse", head], cwd=project))
+    lines.extend(execution_lines(events, candidates, seen))
     return "\n".join(lines)
 
 
