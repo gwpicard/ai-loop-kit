@@ -657,19 +657,19 @@ def wait_for_disk(project, reason="", deadline=None, **fields):
         sleep(deadline_timeout(60, deadline))
 
 
-def run_shell(command, cwd, timeout, record=None, deadline=None, name="shell"):
+def run_shell(command, cwd, timeout, record=None, deadline=None, name="shell", observe=None):
     out = ""
     try:
-        code, out = _run_shell(command, cwd, timeout, record, deadline, name)
+        code, out = _run_shell(command, cwd, timeout, record, deadline, name, observe)
         if code != 0 and "no space left on device" in out.lower():  # once: the phrase may be a test's own output
             wait_for_disk(os.environ.get("LOOP_PROJECT") or cwd, reason="No space left on device", deadline=deadline)
-            code, out = _run_shell(command, cwd, timeout, record, deadline, name)
+            code, out = _run_shell(command, cwd, timeout, record, deadline, name, observe)
         return code, out
     except subprocess.TimeoutExpired:
         return None, out
 
 
-def _run_shell(command, cwd, timeout, record=None, deadline=None, name="shell"):
+def _run_shell(command, cwd, timeout, record=None, deadline=None, name="shell", observe=None):
     """Run a shell command in its own process group, or in the pass worker's group.
     Return (exit code, output); the code is None on timeout outside a pass worker.
     A pass command timeout ends the worker and its commands; the supervisor reports the error.
@@ -690,11 +690,14 @@ def _run_shell(command, cwd, timeout, record=None, deadline=None, name="shell"):
     if record:
         _record(record, p.pid, True, token)
     started = time.time()
+    out, outcome = "", "unverified"
     try:
         out, _ = wait_limited(lambda t: p.communicate(timeout=t), timeout, project_of(cwd),
                               **({"deadline": deadline} if deadline else {}))
+        outcome = "pass" if p.returncode == 0 else "unrunnable" if p.returncode in (126, 127) else "failed"
         return p.returncode, out
     except subprocess.TimeoutExpired:
+        outcome = "timeout"
         try:
             if pass_worker:
                 project = project_of(cwd)
@@ -706,6 +709,8 @@ def _run_shell(command, cwd, timeout, record=None, deadline=None, name="shell"):
         out, _ = p.communicate()
         return None, out
     finally:
+        if observe is not None:
+            observe(outcome, out, max(0, time.time() - started - paused_seconds(project_of(cwd), started)))
         # Pass cleanup also needs groups whose command exited before its children.
         if record and not os.environ.get("LOOP_PASS_GROUPS"):
             _record(record, p.pid, False)

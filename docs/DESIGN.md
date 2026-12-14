@@ -144,13 +144,10 @@ guardrails; `Smoke command` exercises the real artefact during the batch
 pass.
 
 With a Test files command set, the guard refuses the full Test command in
-all four roles: builder, reviewer, test writer and pass. The full suite is
-reserved for merge and drain.
-At merge, targeted tests and the Check command
-run unless a full suite is due. `Full suite every` defaults to four merges;
-setting it to one runs the full suite at every merge. Without a Test files
-command containing `{files}`, every merge runs the full suite. A merge also
-runs the full suite if the issue has no posted list of locked test modules.
+builder, reviewer, test writer and pass sessions. Merge runs targeted tests
+and the Check command, using the full suite every fourth merge by default.
+`Full suite every` set to one requests a full suite at every merge. Missing
+`{files}` or locked test modules also require a full suite.
 
 Targeted selection also includes tests that import changed Python modules,
 including test support files, and importers of any selected test module.
@@ -169,18 +166,25 @@ failing modules present on the loop branch head with the Test files command.
 Without selectable modules or a Test files command, it runs the full Test
 command there instead.
 
+Supervisor merge and drain events record command candidates, categories,
+selections, reasons, durations and outcomes. The report distinguishes
+invocations and reported test totals from unknown counts; it excludes
+session commands.
+
+A merge retry reuses only a completed pass with matching candidate, loop head,
+commands, selection, settings, build folder and cache path, and clean project
+and check trees. It still checks permissions, locks and review.
+
 Failures isolated to the issue return to the builder with diagnostics, any
 hung-test stack and, when modules can be selected, a targeted rerun command.
 Shared failures are listed separately; if no new failure can be isolated,
 the issue parks. Two merge test fix rounds are available apart from the review limit.
-The drain always runs the full suite before the pass and final pull request.
 A regression outside the targeted tests may reach the loop branch before
 the next full run finds it.
 
-The fails-first step runs the locked tests. `loop check` and the builder's
-Stop hook run tests selected from locked files and changes since the session's
-start commit, then the Check command. Failures block completion. A clean pass records the
-commit and selection inputs in the build's temporary folder. Stop reuses it
+The fails-first step runs locked tests. `loop check` and the builder's Stop
+hook run tests selected from locked files and changes since session start,
+then the Check command. Failures block completion. Stop reuses the saved pass
 at the same HEAD with a clean tree and matching inputs, and records it for
 the session.
 

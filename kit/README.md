@@ -241,6 +241,12 @@ deviations and build timings without a session or GitHub writes. The drain
 includes the same text under `What changed` near
 the top of the final pull request body.
 
+The report also lists supervisor merge and drain command invocations, their
+candidate, selection reason, modules, duration and outcome. It shows reported
+test totals where available and marks unknown totals explicitly. Module
+selections are not test execution counts; session commands are outside this
+accounting. Older events without command records cannot supply these counts.
+
 When a park's permission question ends with `?` and names test paths, a
 collaborator can reply "yes", whatever verb the question uses. The loop adds
 each path the stops list permits to the issue's
@@ -269,7 +275,14 @@ the merge runs the full Test command.
 The merge's log line and build note list extra modules with the import or
 base-name mention that selected each one. Each run uses
 `merge.py`'s fresh checkout of the reviewed commit. Path checks and the test
-lock run first, so a refusal costs no test run.
+lock run first, so a diff or test-lock refusal costs no test run.
+
+After checks pass but the merge is refused, a retry can reuse the previous
+pass recorded in the existing merge event. The candidate, loop head,
+commands, selection, settings, build folder and cache path must match, and
+both project and check trees must be clean. The retry still checks the diff,
+test lock and review. Failed, timed-out or unverified commands never supply a
+pass. The final drain always runs its full check.
 
 The merge count comes from `.loop/events.jsonl`, where each merge records
 `full_suite`, and survives restarts. A successful full merge run or drain
