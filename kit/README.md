@@ -298,8 +298,16 @@ that cover the issue.
 The drain always runs the full suite before the pass and final pull request.
 A regression outside the targeted tests may be found only at the next full run.
 
-The tests are proven to fail with the Test files command, by assertion, on
-the locked files only. The builder runs the Test files command while it works.
+New regression tests are proven to fail with the Test files command on the
+locked files only. Adequate existing coverage can instead pass at the writer's
+head. An approved non-test oracle needs `Verification: non-test` under the
+issue's How an agent checks it section and concrete observation instructions.
+The writer names the criteria, evidence and reason no new regression is needed,
+bound to its actual commit. Flow validates the handoff; fresh review checks
+the current candidate. See the [writer brief](briefs/test-writer.md) for the
+reply format. Unreviewed reuse/oracle observations are reassessed after a restart.
+These routes leave merge cadence and the no-locked-tests full-suite fallback
+unchanged. The builder runs the Test files command while it works.
 The Stop hook runs the same selection as `loop check`, then the Check
 command. It records which tests ran. After the
 builder or a fix pass, the loop reuses that result if it was for the head
@@ -374,13 +382,13 @@ drain, or a load or memory deferral.
 
 ## What each issue gets
 
-- **Tests first.** A test writer commits tests from the acceptance criteria
-  before any code. They must fail by assertion at the base commit, run with the
-  Test files command on the locked files only; if they pass or fail on a
-  syntax error, the writer is asked once to fix them, then the issue is parked.
+- **Independent verification.** The writer supplies committed regression tests,
+  adequate existing coverage or an explicitly approved non-test observation.
+  New regressions need meaningful fails-first proof; reused tests must pass.
+  Invalid handoffs get one correction attempt, then the issue parks.
 - **Stop hooks.** The builder cannot end a session while the Test or Check
-  command fails (three blocks at most); the test writer cannot end one
-  without a new test file (two at most).
+  command fails (three blocks at most). Flow validates the writer's completed
+  handoff without a compulsory-new-file Stop rule.
 - **Build note.** After the merge, the issue and the pull request get a
   `## Built` note: what changed and why, deviations, the merge and files.
 - **Restart history.** A restarted builder reads earlier review rounds and

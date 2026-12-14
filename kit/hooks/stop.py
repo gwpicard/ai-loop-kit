@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stop hook for loop sessions. A builder that stops while the Test or Check
-command fails or test selection fails, or a test writer that stops without
-a new test file, is told to continue. Blocks are limited and counted in
+command fails or test selection fails is told to continue. Flow validates
+the test writer's completed handoff. Blocks are limited and counted in
 .loop/stop-<session>. Other errors allow the stop."""
 import json
 import os
@@ -18,7 +18,7 @@ except Exception as e:
 
 # Blocks are counted per session id: a builder resumed for fix rounds keeps its
 # id, so the limit of 3 is shared across all its rounds, not reset each round.
-LIMITS = {"builder": 3, "test-writer": 2}
+LIMITS = {"builder": 3}
 TIMEOUT = 600  # usual minimum per command, capped by the session time left
 
 
@@ -104,11 +104,6 @@ def problem(role, cwd, project, session_id=""):
                 tails.append("%s command passed: %s" % (name, (out.strip().splitlines() or ["no output"])[-1]))
         if session_id and not common.git(["status", "--porcelain", "--", ".", ":!.loop"], cwd=cwd).strip():
             common.write_passed(project, session_id, common.git(["rev-parse", "HEAD"], cwd=cwd).strip(), tails)
-    start = os.environ.get("LOOP_START")
-    if role == "test-writer" and start:
-        added = common.git(["diff", "--name-only", "--diff-filter=A", start + "..HEAD"], cwd=cwd)
-        if not any(merge.is_test_file(p) for p in added.splitlines()):
-            return "No new test file is committed. Write the failing tests and commit them."
     return None
 
 

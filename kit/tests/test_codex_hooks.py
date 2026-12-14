@@ -195,15 +195,12 @@ class CodexSessionHooksTest(FakeCodexHooks):
         self.assertEqual(self.reasons("fails"), [])
         self.assertEqual(len(self.codex_calls()), 1)
 
-    def test_a_test_writer_with_no_new_test_file_is_sent_back(self):
-        self.codex([{"reply": "done"}, {"reply": "wrote", "files": {"tests/test_new.py": "x\n"}}])
-        self.run_session("test-writer")
-        self.assertEqual(len(self.reasons("No new test file")), 1)
-
-    def test_a_test_writer_is_sent_back_twice_at_most(self):
-        self.codex([{"reply": "done"}])
-        self.run_session("test-writer")
-        self.assertEqual(len(self.reasons("No new test file")), 2)
+    def test_a_writer_without_new_tests_returns_once_for_flow_validation(self):
+        self.codex([{"reply": "Verification observations for flow.", "thread": "writer-observation"}])
+        text, sid = self.run_session("test-writer")
+        self.assertEqual((text, sid), ("Verification observations for flow.", "writer-observation"))
+        self.assertEqual(len(self.codex_calls()), 1)
+        self.assertEqual(common.git(["rev-parse", "HEAD"], cwd=self.work).strip(), self.start)
 
     def test_a_reviewer_is_never_sent_back(self):
         self.codex([{"reply": "done"}])

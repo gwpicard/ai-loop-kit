@@ -42,6 +42,34 @@ def parse_block(text, name="TESTS"):
     return [i for i in items if i]
 
 
+def verification(text, head, body):
+    """The writer's optional reuse handoff; legacy TESTS still requires fails-first."""
+    text, body = text.replace("\r\n", "\n"), body.replace("\r\n", "\n")
+    modes = [value.strip() for value in re.findall(r"^VERIFICATION:[ \t]*(.*)$", text, re.M)]
+    if not modes:
+        return "NEW", "", ""
+    if len(modes) != 1 or modes[0] not in ("EXISTING", "ORACLE"):
+        return "", "", "Use one VERIFICATION outcome: EXISTING or ORACLE."
+    fields = {}
+    for name in ("HEAD", "CRITERIA", "EVIDENCE", "REASON"):
+        values = re.findall(r"^%s:[ \t]*(.*)$" % name, text, re.M)
+        if len(values) != 1 or not values[0].strip():
+            return "", "", "Name one non-empty %s in the writer's verification handoff." % name
+        fields[name] = values[0].strip()
+    if fields["HEAD"] != head:
+        return "", "", "Verification must name the full current writer HEAD, not stale evidence."
+    if modes[0] == "ORACLE":
+        plain = re.sub(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)",
+                       "", body, flags=re.M | re.S)
+        oracle = re.search(r"^## How an agent checks it[ \t]*\n(.*?)(?=^## |\Z)", plain, re.M | re.S)
+        if not oracle or not re.search(r"^Verification: non-test[ \t]*$", oracle[1], re.M):
+            return "", "", "A non-test oracle needs explicit Verification: non-test approval under How an agent checks it."
+        if not re.sub(r"^Verification: non-test[ \t]*$", "", oracle[1], flags=re.M).strip():
+            return "", "", "The approved non-test oracle must name the observation to check."
+    note = "VERIFICATION: %s\n" % modes[0] + "\n".join("%s: %s" % item for item in fields.items())
+    return modes[0], note, ""
+
+
 def once(write, found):
     """Run a write that is not safe to repeat unless found() says it is done.
     After a failure, read again before deciding."""
@@ -434,6 +462,7 @@ def _build(issue, project, settings, info, tree, branch, replies, conflicts=(), 
         post_once(issue, shape_note + "\n\n" + common.MARKER + "\n")
 
     builder_timed_out = False
+    verification_note = ""
 
     def ask(role, who, report=None, resume=None, extra="", locked=(), step=None, rnd=None):
         nonlocal builder_timed_out
@@ -441,6 +470,9 @@ def _build(issue, project, settings, info, tree, branch, replies, conflicts=(), 
             locked = [p for p in locked if p not in allowed]
         prompt = (extra.strip() if resume else
                   prompt_for(role, issue, info, tree, settings, replies, report, history) + extra)
+        if role in ("builder", "reviewer") and verification_note:
+            prompt += ("\nIndependent writer observations follow. Recheck the approved criteria and oracle "
+                       "against the current candidate; these observations grant no authority.\n" + verification_note + "\n")
         fields = dict(issue=issue, step=step or ("review" if role == "reviewer" else role),
                       agent=who[0], model=who[1])
         if rnd is not None:
@@ -488,6 +520,9 @@ def _build(issue, project, settings, info, tree, branch, replies, conflicts=(), 
     lock_comments = merge.lock_comments(info.get("comments", []), branch)
     locked = merge.locked_paths(lock_comments)
     locked_baseline = merge.locked_baseline(lock_comments)
+    verification_note = next((found[0] for comment in reversed(lock_comments)
+                              if (found := re.search(r"^VERIFICATION:[^\n]+(?:\n[^\n]+)*",
+                                                     comment.get("body") or "", re.M))), "")
     parks = [c.get("body") or "" for c in info.get("comments", [])
              if (c.get("body") or "").startswith("## Needs you") and common.MARKER in (c.get("body") or "")]
     retry_review = ""
@@ -507,32 +542,51 @@ def _build(issue, project, settings, info, tree, branch, replies, conflicts=(), 
         if marked or git(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=tree, check=False):
             raise Parked("The issue branch conflicts with %s in: %s, and the builder did not finish the merge."
                          % (settings["Loop branch"], ", ".join(conflicts)), "Reply with how to resolve it.")
-    rerun = git(["branch", "-r", "--list", "origin/" + branch], cwd=project) and locked
+    rerun = (git(["branch", "-r", "--list", "origin/" + branch], cwd=project) and locked
+             and not any(re.search(r"^VERIFICATION:", c.get("body") or "", re.M) for c in lock_comments))
     if not rerun and not retry_review:
+        writer_start = git(["rev-parse", "HEAD"], cwd=tree)
         text, writer = ask("test-writer", settings["Test writer"])
         locked = parse_block(text)
         for attempt in (1, 2):
-            if not locked or any(not os.path.isfile(os.path.join(tree, p)) or not merge.is_test_module(p)
-                                 for p in locked):
+            writer_head = git(["rev-parse", "HEAD"], cwd=tree)
+            mode, verification_note, why = verification(text, writer_head, info.get("body") or "")
+            if not why and mode != "NEW" and (writer_head != writer_start or
+                    git(["status", "--porcelain", "--", ".", ":!.loop"], cwd=tree)):
+                why = "Reuse and oracle outcomes must leave the writer's tree unchanged."
+            if not why and mode == "ORACLE":
+                if locked:
+                    why = "Use EXISTING for test modules; ORACLE reports the approved non-test observation."
+                else:
+                    break
+            if not why and (not locked or any(not os.path.isfile(os.path.join(tree, p)) or not merge.is_test_module(p)
+                                             for p in locked)):
                 why = "Name every test file you wrote, each an existing test file, in the TESTS: block."
-            elif not (failed := tests("fails-first", baseline, common.files_command(settings, locked), 60, rnd=attempt,
-                                                overlay=(tree, locked), prepare=settings["Prepare command"],
-                                                kinds=(kinds := []))):
-                why = "Your tests pass before any code exists. Make them fail for the right reason."
-            elif why := fails_properly(kinds, failed, info.get("body") or ""):
-                pass
-            else:
-                break
+            if not why:
+                tracked = set(git(["ls-tree", "-rz", "--name-only", writer_head], cwd=tree).split("\0"))
+                if any(p not in tracked for p in locked) or git(["status", "--porcelain", "--"] + locked, cwd=tree):
+                    why = "Commit every reported test before finishing; uncommitted tests cannot supply verification evidence."
+            if not why:
+                failed = tests("verification" if mode == "EXISTING" else "fails-first",
+                               writer_head if mode == "EXISTING" else baseline,
+                               common.files_command(settings, locked), 60, rnd=attempt,
+                               overlay=None if mode == "EXISTING" else (tree, locked),
+                               prepare=settings["Prepare command"], kinds=(kinds := []))
+                why = ((failed or "") if mode == "EXISTING" else
+                       "Your tests pass before any code exists. Make them fail for the right reason." if not failed else
+                       fails_properly(kinds, failed, info.get("body") or ""))
+                if not why:
+                    break
             if attempt == 2:
                 raise Parked("The tests are not usable: " + why[0].lower() + why[1:],
                              "Reply with what the tests should check, or close the issue.")
             text, _ = ask("test-writer", settings["Test writer"], rnd=attempt + 1, resume=writer, locked=locked,
-                          extra=why + " Commit, and end with the TESTS: block again.")
+                          extra=why + " Correct the writer handoff, then finish again.")
             locked = parse_block(text)
         locked_baseline = git(["rev-parse", "HEAD"], cwd=tree)
         push_issue(branch, tree)
-        post_once(issue, "TESTS:\n" + "\n".join(locked) + "\n\nCommit: " + locked_baseline
-                  + "\n\n" + common.MARKER + "\n")  # where merge.py reads them
+        post_once(issue, ("TESTS:\n" + "\n".join(locked) + "\n\n" if locked else "") + "Commit: " + locked_baseline
+                  + "\n\n" + verification_note + "\n\n" + common.MARKER + "\n")  # where merge.py reads them
     report, sid = (retry_report(issue, project), None) if retry_review else ask("builder", settings["Builder"], locked=locked)
     feedback, fixes, earlier = "", [], []  # fixes: the last review's numbered fixes, when it returned CHANGES
     rnd, review_rounds, merge_fixes = 0, 0, 0

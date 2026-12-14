@@ -51,9 +51,10 @@ Ask Claude to start the loop, or from the project root:
     mkdir -p .loop && nohup <plugin>/bin/loop run > .loop/loop.out 2>&1 &
 
 `<plugin>/bin/loop stop` stops it, and it stops by itself after 12 idle
-hours. For each ready issue the loop writes failing tests first in one
-session, has a builder make them pass in another, has a reviewer check every
-acceptance criterion in a third, and merges through `merge.py` only after the
+hours. For each ready issue an independent writer establishes verification:
+new regression tests, adequate existing coverage or an approved non-test
+observation. A builder implements the change, a fresh reviewer checks every
+acceptance criterion, and the loop merges through `merge.py` only after the
 configured checks pass on the exact commit. With `Parallel: N` it builds up to
 N issues at once.
 

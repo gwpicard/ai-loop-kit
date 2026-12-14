@@ -164,19 +164,6 @@ class StopHookTest(unittest.TestCase):
         for role in ("reviewer", "simplify", "pass"):
             self.assertIsNone(self.stop(role))
 
-    def test_test_writer_without_a_new_test_file_is_blocked_twice_then_allowed(self):
-        self.touch("app.py", commit=True)
-        results = [self.stop("test-writer") for _ in range(3)]
-        self.assertEqual([r is not None for r in results], [True, True, False])
-        self.assertIn("No new test file", results[0]["reason"])
-
-    def test_test_writer_with_a_committed_test_file_is_allowed(self):
-        self.touch("tests/test_new.py", commit=True)
-        self.assertIsNone(self.stop("test-writer"))
-
-    def test_test_writer_with_an_uncommitted_test_file_is_blocked(self):
-        self.touch("tests/test_new.py")
-        self.assertIsNotNone(self.stop("test-writer"))
 
 
 if __name__ == "__main__":
