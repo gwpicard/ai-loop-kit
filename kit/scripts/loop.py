@@ -755,10 +755,14 @@ def _drain(project, settings, st):
         failed += "\n" + diagnostics
     base = common.default_branch(project, refresh=True)
     landed = git(["log", "--format=- %s", "origin/%s..origin/%s" % (base, loop)], cwd=project)
-    pass_needed = head != last.get("head")
+    since = last.get("head") or "origin/" + base
+    resolved = git(["rev-parse", "--verify", since], cwd=project, check=False)
+    if not resolved or git(["merge-base", resolved, head], cwd=project, check=False) != resolved:
+        since = "origin/" + base
+    pass_needed = bool(pass_.batch_issues(project, since, head))
     if "- Issue " in landed and not failed and not st.get("pass") and (pass_needed or cached_summary(project).get("head") != head):
-        say("starting the end-of-loop pass")
-        args = (project, settings, st, head, last.get("head") or "origin/" + base)
+        say("starting the end-of-loop pass" if pass_needed else "refreshing the batch summary")
+        args = (project, settings, st, head, since)
         if pass_needed:
             start_pass(*args)
         else:

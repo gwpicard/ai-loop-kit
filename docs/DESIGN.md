@@ -255,6 +255,12 @@ reconcile. The pass reports findings rather than editing product code.
 Confirmed defects become inbox issues with reproducing tests. One open
 simplification issue collects later findings.
 
+Later passes cover changes since the previous completed pass, naming the
+range, changed files and loop issues. Default-branch-only movement retains
+that report while drain checks and summary refresh still apply. Failed passes
+leave their range unfinished and retryable. Runtime context supplies the
+restriction; the first pass retains its original requests.
+
 The final pull request records evidence, risk, deviations needing
 confirmation and hands-on checks. You decide whether to merge it. The loop
 then brings the default branch back into the loop branch and continues.

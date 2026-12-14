@@ -424,6 +424,19 @@ refreshes the pull request. Each session is fresh, reads the loop branch in
 a temporary worktree and is told not to edit tracked files; the guard hook
 blocks this best-effort.
 
+The first pass starts from the default branch. Later passes receive
+`git diff <since>...HEAD`, the changed files and an instruction to review only
+that range, following surrounding code where needed. The report names the
+start and selected head and lists loop issues in the range, excluding commits
+already on the default branch. Scope is supplied in generated context, so
+the role briefs and first-pass requests remain unchanged.
+
+A merge of the default branch alone does not repeat the advisory pass. The
+full drain check still runs and the summary can refresh for the new head.
+A failed or unfinished pass does not advance the completed-range boundary:
+the next drain retries that range. Missing or non-ancestor saved heads fall
+back to the default branch rather than silently accepting an unknown range.
+
 - Smoke: the `Smoke command`, if set.
 - Drift: the batch diff against `AGENTS.md` (rules, budgets, duplication).
 - Red team: one session per entry in `Red-team surfaces` in `loop.json` (four at

@@ -58,7 +58,8 @@ acceptance criterion, and the loop merges through `merge.py` only after the
 configured checks pass on the exact commit. With `Parallel: N` it builds up to
 N issues at once.
 
-When the queue drains, an end-of-loop pass reads the whole batch (drift from
+When the queue drains, an end-of-loop pass reads the batch since its previous
+completed pass (drift from
 the plan, red-team tests, readability, lessons, simplification) and the loop
 opens one pull request into your default branch.
 
