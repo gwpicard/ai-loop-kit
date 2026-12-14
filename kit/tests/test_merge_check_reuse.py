@@ -94,6 +94,18 @@ class MergeCheckReuseTest(unittest.TestCase):
         accounting.common.event('step', fixture.work, issue=1, step='merge', phase='start')
         self.assertEqual(fixture.run_merge(refused=True)['rule'], 'merge-refused')
         self.assertEqual(len(fixture.rows()), 6)
+
+    def test_supervisor_prepare_keeps_its_budget_when_the_test_budget_is_short(self):
+        fixture = accounting.ExecutionFixture(self)
+        fixture.candidate()
+        result = fixture.run_merge(timeout=0.01)
+        self.assertFalse(result['ok'], result)
+        records = [c for e in fixture.events() for c in e.get('commands', [])]
+        preparations = [c for c in records if c['category'] == 'Prepare']
+        self.assertTrue(preparations, records)
+        self.assertTrue(all(c['outcome'] == 'pass' and c['limit'] == 1800 for c in preparations), records)
+        self.assertTrue(any(c['category'] == 'Test files' and c['outcome'] == 'timeout'
+                            and c['limit'] == 0.01 for c in records), records)
         self.assertTrue(fixture.run_merge()['ok'])
         self.assertEqual(len(fixture.rows()), 6)
 

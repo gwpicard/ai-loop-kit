@@ -19,6 +19,7 @@ from common import gh, git
 
 Result = collections.namedtuple("Result", "ok park reason commit rule test_fix", defaults=(None, False))
 TEST_TIMEOUT = 1800
+COMMAND_TIMEOUT = 1800
 TIMEOUT_TAIL = 60
 TARGETED_MODULE_CAP = 40
 _CHECK_RECORD = contextvars.ContextVar("merge_check_record", default=None)
@@ -341,7 +342,7 @@ def run_in(name, command, tree, label, tail=1, tails=None, kinds=None, log=None,
     def observe(outcome, output, seconds):
         # A selected module is not an executed test. Only use an explicit summary.
         counts = re.findall(r"(?:^Ran (\d+) tests?\b|^(\d+) tests? in \d+ modules\b)", output, re.M)
-        item = dict(observation, outcome=outcome, seconds=seconds,
+        item = dict(observation, outcome=outcome, seconds=seconds, limit=timeout,
                     tests=int(next(filter(None, counts[-1]))) if counts else None)
         _CHECK_RECORD.get()[0]["commands"].append(item)
     code, out = common.run_shell(command, tree, timeout, name=name,
@@ -366,7 +367,7 @@ def run_in(name, command, tree, label, tail=1, tails=None, kinds=None, log=None,
 
 
 def run_tests(project, sha, command, tail=1, check="", overlay=None, prepare="", tails=None, kinds=None, log=None, where=None, test_name="Test", test_timeout=None,
-              reason="", selected=(), test_category=None):
+              reason="", selected=(), test_category=None, auxiliary_timeout=None):
     """Run the Prepare, Test and Check commands, in that order, in a fresh detached worktree
     at sha. overlay=(folder, paths) first copies those files in. Return None or a reason;
     `tails` collects the last line of each passing Test and Check command. `log` is a file
@@ -390,9 +391,10 @@ def run_tests(project, sha, command, tail=1, check="", overlay=None, prepare="",
                 category = test_category if name == test_name and test_category else name
                 observation = dict(stage=stage, head=sha, category=category, command=cmd,
                                    reason=reason, selected=list(selected))
+            timeout = (test_timeout if name == test_name else auxiliary_timeout)
             if cmd and (failure := run_in(name, cmd, tree, sha[:10], tail, tails if name != "Prepare" else None, kinds, log,
-                                         timeout=test_timeout if name == test_name and test_timeout is not None
-                                         else command_timeout(name, project), observation=observation)):
+                                         timeout=command_timeout(name, project) if timeout is None else timeout,
+                                         observation=observation)):
                 return failure
         if (context := _CHECK_RECORD.get()) is not None:
             context[0]["check_tree_clean"] = not git(["status", "--porcelain"], cwd=tree).strip()
@@ -534,6 +536,7 @@ def _merge_head(issue, branch, verdict_text, project, settings, head):
                      selection=selected, description=description, test_command=command,
                      cache=common.build_env().get("LOOP_CACHE_DIR", ""),
                      runtime=common.build_env().get("LOOP_TMPDIR", ""), timeout=TEST_TIMEOUT,
+                     auxiliary_timeout=COMMAND_TIMEOUT,
                      locks=sorted(set(locked)))
     attempts = [e for e in status.read_events(project)
                 if e.get("issue") == issue and e.get("kind") == "step" and e.get("step") == "merge"]
@@ -549,7 +552,7 @@ def _merge_head(issue, branch, verdict_text, project, settings, head):
         project, sha, command, kinds=kinds, check=settings["Check command"],
         prepare=settings["Prepare command"], log=os.path.join(project, log),
         test_category="Test" if full_suite else "Test files", reason=description,
-        selected=() if full_suite else selected)
+        selected=() if full_suite else selected, auxiliary_timeout=COMMAND_TIMEOUT)
     record["checks_passed"] = not failure and state is not None and common.check_pass_state(project, settings) == clean_state
     if failure:
         issue_report = failure_report(project, log, "Issue branch")
@@ -564,6 +567,7 @@ def _merge_head(issue, branch, verdict_text, project, settings, head):
             baseline_failure = run_tests(project, baseline, baseline_command if selected or not targeted else "",
                                          prepare=settings["Prepare command"], kinds=(baseline_kinds := []),
                                          log=os.path.join(project, baseline_log),
+                                         auxiliary_timeout=COMMAND_TIMEOUT,
                                          test_category="Test files" if targeted else "Test",
                                          reason="failure baseline: selected failing modules" if targeted else
                                          "failure baseline: no selectable failing modules", selected=selected if targeted else ())

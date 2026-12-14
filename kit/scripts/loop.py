@@ -745,7 +745,7 @@ def _drain(project, settings, st):
     log = ".loop/logs/drain.log"
     failed = merge.run_tests(project, head, settings["Test command"], check=settings["Check command"],
                             prepare=settings["Prepare command"], log=os.path.join(project, log),
-                            reason="final drain: full suite")
+                            reason="final drain: full suite", auxiliary_timeout=merge.COMMAND_TIMEOUT)
     diagnostics = None
     if failed:
         try:
