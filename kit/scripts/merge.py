@@ -549,6 +549,7 @@ def _merge_head(issue, branch, verdict_text, project, settings, head):
     record.update(check_state=state, checks_reused=reused, checks_passed=False)
     if reused:
         record["check_tree_clean"] = True
+        record.setdefault("reused_checks", []).append({"candidate": sha, "description": description})
         common.say("Merge tests: reusing the matching clean pass")
     failure = None if reused else run_tests(
         project, sha, command, kinds=kinds, check=settings["Check command"],

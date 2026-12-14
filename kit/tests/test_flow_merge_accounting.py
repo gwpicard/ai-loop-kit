@@ -46,7 +46,7 @@ class FlowMergeAccountingTest(unittest.TestCase):
         self.assertIn('3 command invocations', report)
         self.assertIn('2 reused passes', report)
 
-    def test_loop_movement_keeps_the_commands_from_both_attempts(self):
+    def loop_movement(self, seed=False):
         fixture = accounting.ExecutionFixture(self)
         fixture.candidate()
         fixture.merge.scenario([
@@ -69,19 +69,37 @@ class FlowMergeAccountingTest(unittest.TestCase):
                 run_git(['push', 'origin', moved + ':loop/main'], fixture.work)
             return result
 
-        with mock.patch.object(merge, 'merge', side_effect=move_loop), \
-                mock.patch.object(merge, 'find_pr', return_value={'number': 7, 'state': 'OPEN'}), \
+        review = 'VERDICT: APPROVE\nHEAD: ' + fixture.merge.sha
+        with mock.patch.object(merge, 'find_pr', return_value={'number': 7, 'state': 'OPEN'}), \
                 mock.patch.dict(os.environ, LOOP_CACHE_DIR=fixture.cache):
-            landed = flow.land(1, fixture.merge.branch, 'VERDICT: APPROVE\nHEAD: ' + fixture.merge.sha,
-                               fixture.work, fixture.work, common.read_settings(fixture.work))
+            if seed:
+                initial = flow.land(1, fixture.merge.branch, review, fixture.work, fixture.work,
+                                    common.read_settings(fixture.work))
+                self.assertEqual(initial.result.rule, 'merge-refused', initial)
+            with mock.patch.object(merge, 'merge', side_effect=move_loop):
+                landed = flow.land(1, fixture.merge.branch, review, fixture.work, fixture.work,
+                                   common.read_settings(fixture.work))
         self.assertEqual(landed.result.rule, 'merge-refused', landed)
         self.assertEqual(len(calls), 2)
         rows = fixture.rows()
         self.assertEqual([r['category'] for r in rows], ['Prepare', 'Test files', 'Check'] * 2)
         self.assertNotEqual(rows[0]['head'], rows[3]['head'])
         ends = [e for e in fixture.events() if e.get('step') == 'merge' and e.get('phase') == 'end']
-        self.assertEqual(len(ends), 1)
-        self.assertEqual([c['head'] for c in ends[0]['commands']], [r['head'] for r in rows])
-        self.assertTrue(ends[0]['checks_passed'])
-        self.assertEqual(ends[0]['check_state']['candidate'], landed.head)
-        self.assertFalse(ends[0]['checks_reused'])
+        self.assertEqual(len(ends), 2 if seed else 1)
+        self.assertEqual([c['head'] for e in ends for c in e['commands']], [r['head'] for r in rows])
+        self.assertTrue(ends[-1]['checks_passed'])
+        self.assertEqual(ends[-1]['check_state']['candidate'], landed.head)
+        self.assertFalse(ends[-1]['checks_reused'])
+        self.assertEqual(len(ends[-1]['commands']), 3 if seed else 6)
+        if seed:
+            self.assertEqual(ends[-1]['reused_checks'][0]['candidate'], fixture.merge.sha)
+            fixture.merge.sha = landed.head
+            self.assertTrue(fixture.run_merge()['ok'])
+            self.assertEqual(len(fixture.rows()), 6)
+            self.assertIn('2 reused passes', fixture.report())
+
+    def test_loop_movement_keeps_the_commands_from_both_attempts(self):
+        self.loop_movement()
+
+    def test_reuse_before_loop_movement_is_retained_in_the_report(self):
+        self.loop_movement(seed=True)

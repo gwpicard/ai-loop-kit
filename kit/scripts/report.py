@@ -41,7 +41,9 @@ def execution_lines(events, candidates, issues, pending=()):
             continue
         if event.get("kind") == "step" and event.get("step") == "merge" and event.get("issue") in issues:
             records.extend(event.get("commands", []))
-            if event.get("checks_reused"):
+            if "reused_checks" in event:
+                reused.extend(event["reused_checks"])
+            elif event.get("checks_reused"):
                 reused.append(event.get("check_state") or {})
         elif event.get("kind") == "drain":
             records.extend(c for c in event.get("commands", []) if c.get("head") in candidates)
