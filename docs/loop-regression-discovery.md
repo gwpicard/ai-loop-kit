@@ -21,6 +21,12 @@ crash-comment scenario, discovered through imported or inherited test classes.
 Counts here describe test methods, not individual `subTest` cases.
 The refactor preserves their bodies and all existing assertion conditions.
 
+The four edited existing test modules preserve existing scenarios during a
+fixture refactor. They therefore pass when non-test changes are reverted:
+the refactor lives in the test modules and does not change production
+behaviour. The locked `kit/tests/test_loop_regression_discovery.py`
+assertion supplies the fails-first check against duplicate discovery.
+
 ## Discovery identities
 
 Prefix each entry below with `kit.tests.test_loop.` for the ordinary
