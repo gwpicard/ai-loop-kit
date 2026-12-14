@@ -166,14 +166,10 @@ failing modules present on the loop branch head with the Test files command.
 Without selectable modules or a Test files command, it runs the full Test
 command there instead.
 
-Supervisor merge and drain events record command candidates, categories,
+Supervisor check events record command candidates, categories,
 selections, reasons, durations and outcomes. The report distinguishes
 invocations and reported test totals from unknown counts; it excludes
 session commands.
-
-A merge retry reuses only a completed pass with matching candidate, loop head,
-commands, selection, settings, build folder and cache path, and clean project
-and check trees. It still checks permissions, locks and review.
 
 Failures isolated to the issue return to the builder with diagnostics, any
 hung-test stack and, when modules can be selected, a targeted rerun command.

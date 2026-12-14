@@ -1,4 +1,4 @@
-"""Reconcile supervisor checks with real commands, including a refused merge retry."""
+"""Reconcile supervisor checks with real command executions."""
 import json
 import os
 from pathlib import Path
@@ -32,19 +32,6 @@ if category == 'Test':
 else:
     print(category + ' finished')
 """
-
-
-def objects(value, inherited=None):
-    """Allow command details inside an existing event as well as at its top level."""
-    if isinstance(value, dict):
-        context = dict(inherited or {}, **{k: v for k, v in value.items()
-                                          if not isinstance(v, (list, dict))})
-        yield context
-        for child in value.values():
-            yield from objects(child, context)
-    elif isinstance(value, list):
-        for child in value:
-            yield from objects(child, inherited)
 
 
 class ExecutionFixture:
@@ -98,7 +85,10 @@ class ExecutionFixture:
         def launch(args, **kwargs):
             if timeout is not None and args[:2] == [sys.executable, '-c']:
                 args = list(args)
-                args[2] = args[2].replace('import merge;', 'import merge; merge.TEST_TIMEOUT = %r;' % timeout)
+                args[2] = args[2].replace('import merge;',
+                    "import merge; original_timeout = merge.command_timeout; "
+                    "merge.command_timeout = lambda name, project=None: %r "
+                    "if name in ('Test', 'Test files') else original_timeout(name, project);" % timeout)
             return run(args, **kwargs)
 
         began = time.monotonic()
@@ -137,10 +127,7 @@ class MergeExecutionAccountingTest(unittest.TestCase):
     def assert_reconciled(self, fixture, reason):
         rows, events = fixture.rows(), fixture.events()
         # These are command observations in the existing event file, not test counts.
-        commands = [node for event in events for node in objects(event)
-                    if 'command' in node and 'seconds' in node
-                    and node.get('phase') != 'start'
-                    and node.get('outcome') not in ('reused', 'cached')]
+        commands = [event for event in events if event.get('kind') == 'check']
         self.assertEqual(len(commands), len(rows),
                          'Every real invocation needs one completed command record: %r' % events)
         for index, (row, record) in enumerate(zip(rows, commands)):
@@ -155,7 +142,7 @@ class MergeExecutionAccountingTest(unittest.TestCase):
                 self.assertIn(record.get('outcome'), ('pass', 'passed'))
                 for path in row['files']:
                     self.assertIn(path, json.dumps(record), 'Record the actual selection')
-        self.assertRegex(json.dumps(events).lower(), reason)
+        self.assertRegex(' '.join(record['reason'] for record in commands).lower(), reason)
 
     def test_merge_and_drain_records_reconcile_selection_cadence_and_fallbacks(self):
         examples = (
@@ -164,6 +151,8 @@ class MergeExecutionAccountingTest(unittest.TestCase):
             ('cadence', {'Full suite every': 1}, ['tests/test_locked.py'], None, r'cadence'),
             ('no selectable command', {'Test files command': ''}, ['tests/test_locked.py'], None,
              r'no.*(?:files|select)|(?:files|select).*command|without.*command'),
+            ('missing placeholder', {'Test files command': 'true'}, ['tests/test_locked.py'], None,
+             r'no selectable test files command'),
             ('missing locks', {}, [], None, r'no locked|missing.*lock'),
             ('selection cap', {}, ['tests/test_locked.py'],
              {'tests/test_%02d.py' % n: '# test\n' for n in range(41)}, r'cap'),
@@ -189,7 +178,10 @@ class MergeExecutionAccountingTest(unittest.TestCase):
         head = fixture.candidate({'tests/test b.py': '# b\n', 'tests/test_a.py': '# a\n'})
         result = fixture.run_merge()
         self.assertTrue(result['ok'], result['reason'])
-        fixture.drain()
+        with mock.patch.object(loop.report, 'section', wraps=loop.report.section) as section:
+            fixture.drain()
+        self.assertIn('6 command invocations', section.call_args.args[0])
+        self.assertEqual(section.call_args.args[0].count('final drain: full suite'), 3)
         before = fixture.rows()
         text = fixture.report()
         self.assertEqual(fixture.rows(), before, 'Rendering a report must run no checks')
@@ -208,67 +200,7 @@ class MergeExecutionAccountingTest(unittest.TestCase):
             self.assertIn('drain', text.lower())
             self.assertRegex(text.lower(), r'targeted|test files|select')
 
-    def test_identical_refused_merge_retry_removes_only_the_repeated_checks(self):
-        fixture = ExecutionFixture(self)
-        head = fixture.candidate()
-        first = fixture.run_merge(refused=True)
-        self.assertEqual(first['rule'], 'merge-refused', first)
-        retained = fixture.rows()
-        self.assertEqual([r['category'] for r in retained], ['Prepare', 'Test files', 'Check'])
-        second = fixture.run_merge()
-        self.assertTrue(second['ok'], second['reason'])
-        before_drain = fixture.rows()
-        fixture.drain()
-        self.assertEqual([r['category'] for r in fixture.rows()[len(before_drain):]],
-                         ['Prepare', 'Test', 'Check'], 'The final drain still requires its full check')
-        self.assertTrue(all(r['head'] == head for r in fixture.rows()))
-        measurement = ('Matching-input fixture: baseline 6 merge invocations; observed %d; '
-                       'observed probe seconds %.3f; attempt elapsed seconds %s; '
-                       'final drain 3 required invocations. No model session; probe timing '
-                       'excludes process and git overhead, attempt timing includes them.' % (
-                           len(before_drain), sum(r['seconds'] for r in before_drain),
-                           ', '.join('%.3f' % n for n in fixture.elapsed)))
-        self.assertEqual(before_drain, retained,
-                         measurement + '\nThe same candidate, commands, selection and cache '
-                         'already passed before the API refusal')
-
-    def test_reuse_is_invalidated_by_candidate_settings_selection_and_cache_changes(self):
-        observations = []
-        for change in ('candidate', 'settings', 'selection', 'cache'):
-            with self.subTest(change=change):
-                fixture = ExecutionFixture(self)
-                fixture.candidate()
-                first = fixture.run_merge(refused=True)
-                self.assertEqual(first['rule'], 'merge-refused', first)
-                start = len(fixture.rows())
-                locked = None
-                if change == 'candidate':
-                    fixture.candidate({'app.py': 'changed inputs\n'})
-                elif change == 'settings':
-                    values = dict(fixture.merge.settings)
-                    values['Check command'] += ' changed-setting'
-                    Path(fixture.work, 'loop.json').write_text(json.dumps(values))
-                elif change == 'selection':
-                    locked = []  # Without the writer's selection the full suite is required.
-                else:
-                    cache = Path(fixture.merge.tmp, 'another-cache')
-                    cache.mkdir()
-                    fixture.cache = str(cache)
-                result = fixture.run_merge(refused=True, locked=locked)
-                self.assertEqual(result['rule'], 'merge-refused', result)
-                added = fixture.rows()[start:]
-                self.assertEqual([r['category'] for r in added],
-                                 ['Prepare', 'Test' if change == 'selection' else 'Test files', 'Check'])
-                # The settings example leaves a dirty tree, so its pass cannot be reused.
-                start = len(fixture.rows())
-                result = fixture.run_merge(locked=locked)
-                self.assertTrue(result['ok'], result['reason'])
-                observations.append((change, len(fixture.rows()) - start))
-        self.assertEqual(observations, [(name, 3 if name == 'settings' else 0)
-                                        for name, _ in observations],
-                         'Changed inputs require new evidence; only a clean retry can reuse it')
-
-    def test_timeouts_and_unrunnable_commands_never_supply_reusable_passes(self):
+    def test_timeouts_and_unrunnable_commands_are_recorded_and_cannot_authorise_a_merge(self):
         observations = []
         for outcome, suffix, timeout in (('timeout', '; sleep 60', 0.3),
                                          ('unrunnable', '; exit 127', None)):
@@ -293,7 +225,32 @@ class MergeExecutionAccountingTest(unittest.TestCase):
                 observations.append((fixture, outcome))
         for fixture, outcome in observations:
             with self.subTest(recorded=outcome):
-                outcomes = [node.get('outcome') for event in fixture.events()
-                            for node in objects(event)]
+                outcomes = [event.get('outcome') for event in fixture.events()
+                            if event.get('kind') == 'check']
                 self.assertIn(outcome, outcomes, 'Keep the command outcome separate from its diagnostics')
                 self.assertRegex(fixture.report().lower(), 'timeout|timed out' if outcome == 'timeout' else outcome)
+
+    def test_disk_retry_records_each_actual_command_execution(self):
+        fixture = ExecutionFixture(self)
+        marker = shlex.quote(str(Path(fixture.merge.tmp, 'disk-retry')))
+        command = (fixture.command('Test files') + ' {files}; '
+                   'if test ! -f %s; then touch %s; echo "No space left on device"; exit 1; fi' %
+                   (marker, marker))
+        fixture.merge.configure(**{'Test files command': command})
+        fixture.candidate()
+        run = subprocess.run
+
+        def without_disk_delay(args, **kwargs):
+            if args[:2] == [sys.executable, '-c']:
+                args = list(args)
+                args[2] = args[2].replace('import merge;', 'import merge; merge.common.sleep = lambda seconds: None;')
+            return run(args, **kwargs)
+
+        # Exercise the real retry and commands without waiting for imaginary disk recovery.
+        with mock.patch.object(subprocess, 'run', side_effect=without_disk_delay):
+            self.assertTrue(fixture.run_merge()['ok'])
+        self.assertEqual([r['category'] for r in fixture.rows()],
+                         ['Prepare', 'Test files', 'Test files', 'Check'])
+        records = [e for e in fixture.events() if e.get('kind') == 'check']
+        self.assertEqual([r['outcome'] for r in records], ['pass', 'failed', 'pass', 'pass'])
+        self.assertEqual(len(records), len(fixture.rows()))

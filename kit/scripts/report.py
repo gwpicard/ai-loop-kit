@@ -33,25 +33,15 @@ def changes(project, base, head):
     return rows
 
 
-def execution_lines(events, candidates, issues, pending=()):
-    """Render supervisor observations without inferring test counts from selections."""
-    records, reused = [], []
-    for event in events:
-        if event.get("phase") != "end":
-            continue
-        if event.get("kind") == "step" and event.get("step") == "merge" and event.get("issue") in issues:
-            records.extend(event.get("commands", []))
-            if "reused_checks" in event:
-                reused.extend(event["reused_checks"])
-            elif event.get("checks_reused"):
-                reused.append(event.get("check_state") or {})
-        elif event.get("kind") == "drain":
-            records.extend(c for c in event.get("commands", []) if c.get("head") in candidates)
-    records.extend(pending)
-    if not records and not reused:
+def execution_lines(events, candidates, issues):
+    """Render recorded executions; selected modules are not test totals."""
+    records = [e for e in events if e.get("kind") == "check" and (
+        (e.get("stage") in ("merge", "merge-baseline") and e.get("issue") in issues)
+        or (e.get("stage") == "drain" and e.get("head") in candidates))]
+    if not records:
         return ["Supervisor checks: execution counts and test totals unavailable (no command records)."]
-    lines = ["Supervisor checks: %d command invocations, %.3fs; %d reused passes." % (
-        len(records), sum(c["seconds"] for c in records), len(reused))]
+    lines = ["Supervisor checks: %d command invocations recorded, %.3fs." % (
+        len(records), sum(c["seconds"] for c in records))]
     for record in records:
         tests = ("%d tests reported" % record["tests"] if record.get("tests") is not None else
                  "tests unknown (not reported)") if record["category"] in ("Test", "Test files") else ""
@@ -59,13 +49,10 @@ def execution_lines(events, candidates, issues, pending=()):
             record["stage"], record["head"][:10], record["category"], record["outcome"], record["seconds"],
             "; " + tests if tests else "", " ".join(record.get("reason", "").split()),
             ", ".join(record.get("selected", [])) or "not selected"))
-    for state in reused:
-        lines.append("  merge %s: reused pass; %s" % (
-            state.get("candidate", "unknown")[:10], " ".join(state.get("description", "").split())))
     return lines
 
 
-def render(project, settings, pending=()):
+def render(project, settings):
     base, head = "origin/" + common.default_branch(project), "origin/" + settings["Loop branch"]
     commits, seen = [], set()
     for line in git(["log", "--reverse", "--format=%H %s", base + ".." + head], cwd=project).splitlines():
@@ -136,7 +123,7 @@ def render(project, settings, pending=()):
     lines.insert(7, "test support files changed: " + (", ".join(support) or "none"))
     candidates = set(git(["rev-list", base + ".." + head], cwd=project).splitlines())
     candidates.add(git(["rev-parse", head], cwd=project))
-    lines.extend(execution_lines(events, candidates, seen, pending))
+    lines.extend(execution_lines(events, candidates, seen))
     return "\n".join(lines)
 
 

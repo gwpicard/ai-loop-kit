@@ -646,8 +646,7 @@ def drain(project, settings, st):
         if st.get("factory"):
             write_board(project, st)
         end["outcome"] = "fail"
-        with merge.command_records(end, "drain"):
-            failed = _drain(project, settings, st)
+        failed = _drain(project, settings, st)
         end["outcome"] = "fail" if failed else "pass"
         if failed:
             end["reason"] = failed
@@ -745,7 +744,7 @@ def _drain(project, settings, st):
     log = ".loop/logs/drain.log"
     failed = merge.run_tests(project, head, settings["Test command"], check=settings["Check command"],
                             prepare=settings["Prepare command"], log=os.path.join(project, log),
-                            reason="final drain: full suite", auxiliary_timeout=merge.COMMAND_TIMEOUT)
+                            record=dict(stage="drain", reason="final drain: full suite", selected=[]))
     diagnostics = None
     if failed:
         try:
@@ -777,7 +776,7 @@ def _drain(project, settings, st):
     body = summary_intro(cached_summary(project), head) + "\n"
     if st["conflict"]:
         body += "## Default branch merge\n\n" + st["conflict"] + "\n\n"
-    body += report.section(report.render(project, settings, pending=merge.pending_commands())) + "\n"
+    body += report.section(report.render(project, settings)) + "\n"
     body += hands_on(project, base, loop, old) + "\n" + decisions(project, base, loop)
     body += "\n## Landed\n\n%s\n\nTests %s on the loop branch.\n" % (
         landed or "Nothing.", "fail: " + failed if failed else "pass")

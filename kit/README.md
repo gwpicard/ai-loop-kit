@@ -277,13 +277,6 @@ base-name mention that selected each one. Each run uses
 `merge.py`'s fresh checkout of the reviewed commit. Path checks and the test
 lock run first, so a diff or test-lock refusal costs no test run.
 
-After checks pass but the merge is refused, a retry can reuse the previous
-pass recorded in the existing merge event. The candidate, loop head,
-commands, selection, settings, build folder and cache path must match, and
-both project and check trees must be clean. The retry still checks the diff,
-test lock and review. Failed, timed-out or unverified commands never supply a
-pass. The final drain always runs its full check.
-
 The merge count comes from `.loop/events.jsonl`, where each merge records
 `full_suite`, and survives restarts. A successful full merge run or drain
 resets it. After any merge Test failure, the gate reruns the named failing

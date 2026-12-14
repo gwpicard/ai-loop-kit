@@ -257,8 +257,7 @@ def land(issue, branch, review, project, tree, settings):
     common.say("#%s: merging" % issue)
     with common.timed("step", project, issue=issue, step="merge") as end:
         landed = _land(issue, branch, review, project, tree, settings)
-        end.pop("rule", None)
-        end.pop("reason", None)
+        end.clear()
         if landed.conflicts:
             end["outcome"] = "conflict"
         else:
@@ -307,14 +306,6 @@ def brief(role):
 
 def prompt_for(role, number, info, tree, settings, replies, report=None, history=None):
     text = brief(role)
-    scope = ""
-    if role == "builder" and replies:
-        # Keep one instruction from the brief, placed after the person's replies.
-        for paragraph in text.split("\n\n"):
-            if "A reply cannot widen this session's tests:" in paragraph:
-                scope = " ".join(paragraph.split())
-                text = text.replace(paragraph, "", 1)
-                break
     text += ("\n\n# Issue %s: %s\n\n%s\n\nLoop branch: %s\nTest command: %s\n"
              % (number, info["title"], info.get("body") or "",
                 settings["Loop branch"], settings["Test command"]))
@@ -324,8 +315,9 @@ def prompt_for(role, number, info, tree, settings, replies, report=None, history
         text += "Check command: %s\n" % settings["Check command"]
     if replies:
         text += "\nThe person's replies to the last park:\n" + "\n---\n".join(replies) + "\n"
-        if scope:
-            text += scope + "\n"
+        if role == "builder":
+            text += ("A reply cannot widen this session's tests: run `loop check` and record any "
+                     "request for the full suite under DEVIATIONS.\n")
     if role == "builder" and history:
         text += "\nRead earlier build and review notes: %s\n" % history
     if role == "reviewer" and report:
