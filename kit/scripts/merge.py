@@ -535,9 +535,10 @@ def _merge_head(issue, branch, verdict_text, project, settings, head):
                      cache=common.build_env().get("LOOP_CACHE_DIR", ""),
                      runtime=common.build_env().get("LOOP_TMPDIR", ""), timeout=TEST_TIMEOUT,
                      locks=sorted(set(locked)))
-    previous = next((e for e in reversed(status.read_events(project))
-                     if e.get("issue") == issue and e.get("kind") == "step"
-                     and e.get("step") == "merge" and e.get("phase") == "end"), {})
+    attempts = [e for e in status.read_events(project)
+                if e.get("issue") == issue and e.get("kind") == "step" and e.get("step") == "merge"]
+    # The current start follows the previous attempt. An unfinished attempt invalidates reuse.
+    previous = attempts[-2] if len(attempts) > 1 and attempts[-2].get("phase") == "end" else {}
     reused = bool(state and previous.get("check_state") == state and previous.get("checks_passed")
                   and previous.get("check_tree_clean"))
     record.update(check_state=state, checks_reused=reused, checks_passed=False)

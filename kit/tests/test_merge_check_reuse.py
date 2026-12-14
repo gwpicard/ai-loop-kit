@@ -77,6 +77,16 @@ class MergeCheckReuseTest(unittest.TestCase):
         self.assertEqual([r['outcome'] for r in records], ['pass', 'failed', 'pass', 'pass'])
         self.assertEqual(len(records), len(fixture.rows()))
 
+    def test_an_unfinished_attempt_invalidates_the_earlier_pass(self):
+        fixture = accounting.ExecutionFixture(self)
+        fixture.candidate()
+        self.assertEqual(fixture.run_merge(refused=True)['rule'], 'merge-refused')
+        accounting.common.event('step', fixture.work, issue=1, step='merge', phase='start')
+        self.assertEqual(fixture.run_merge(refused=True)['rule'], 'merge-refused')
+        self.assertEqual(len(fixture.rows()), 6)
+        self.assertTrue(fixture.run_merge()['ok'])
+        self.assertEqual(len(fixture.rows()), 6)
+
     def test_final_pull_request_contains_the_current_drain_commands(self):
         fixture = accounting.ExecutionFixture(self)
         fixture.candidate()
