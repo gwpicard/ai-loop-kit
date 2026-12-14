@@ -183,10 +183,10 @@ A regression outside the targeted tests may reach the loop branch before
 the next full run finds it.
 
 The fails-first step runs locked tests. `loop check` and the builder's Stop
-hook select locked files and changes since the session's start commit, then
-run the Check command. Failures block completion. Stop reuses a clean pass
-from the build's temporary folder at the same HEAD with matching inputs,
-and records it for the session.
+hook run tests selected from locked files and changes since session start,
+then the Check command. Failures block completion. Stop reuses the saved pass
+at the same HEAD with a clean tree and matching inputs, and records it for
+the session.
 
 Flow reuses that record at the same HEAD or runs targeted checks in a fresh
 checkout. Reviewers read Stop's result, running checks only to verify findings.
