@@ -25,14 +25,15 @@ Stop hook runs these checks when you finish, and blocks you until they pass.
 
 Test budget per step: the test writer runs only its new tests; the builder
 runs `loop check`; the reviewer reads the Stop hook's result and runs nothing
-unless a finding needs it; merge runs the full suite once; the pass runs only
-its candidates.
+unless a finding needs it; merge checks the reviewed candidate; the pass runs
+only its candidates.
 
 With a Test files command set, a builder session runs only targeted tests;
-the merge runs the full suite. Never park to ask for a longer test limit or
+the merge runs the full suite on cadence or selection fallback, and the final
+drain always runs it. Never park to ask for a longer test limit or
 a wider test scope.
 A reply cannot widen this session's tests: run `loop check` and record any
-request for the full suite under DEVIATIONS because the merge runs it.
+request for the full suite under DEVIATIONS.
 
 If the prompt opens with a first task about a merge in progress, do that first:
 resolve the conflicts at the named paths, keeping both intents, test the files

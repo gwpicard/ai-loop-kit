@@ -169,6 +169,18 @@ failing modules present on the loop branch head with the Test files command.
 Without selectable modules or a Test files command, it runs the full Test
 command there instead.
 
+Merge and drain events also record each supervisor command's candidate,
+category, selected modules, reason, duration and outcome. The existing report
+shows invocations and elapsed command time, keeping reported test totals
+separate from unknown counts. Selected modules do not prove how many tests ran.
+This accounting covers supervisor commands, not model sessions.
+
+A merge retry reuses its last successful checks only for the same candidate,
+loop head, commands, selection, settings, build folder and cache path, with
+clean project and check trees. It still checks permissions, locks and review.
+Failed, timed-out or unverified commands supply no pass. A changed input
+requires another run; the final drain always runs its checks.
+
 Failures isolated to the issue return to the builder with diagnostics, any
 hung-test stack and, when modules can be selected, a targeted rerun command.
 Shared failures are listed separately; if no new failure can be isolated,

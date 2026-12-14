@@ -2,6 +2,7 @@
 import ast
 import collections
 import contextlib
+import contextvars
 import fnmatch
 import json
 import os
@@ -20,6 +21,7 @@ Result = collections.namedtuple("Result", "ok park reason commit rule test_fix",
 TEST_TIMEOUT = 1800
 TIMEOUT_TAIL = 60
 TARGETED_MODULE_CAP = 40
+_CHECK_RECORD = contextvars.ContextVar("merge_check_record", default=None)
 LOCKFILES = {
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock",
     "uv.lock", "cargo.lock", "go.sum", "gemfile.lock", "package.json",
@@ -312,13 +314,38 @@ def command_timeout(name, project):
     return TEST_TIMEOUT * minutes / 30
 
 
-def run_in(name, command, tree, label, tail=1, tails=None, kinds=None, log=None, timeout=None):
+@contextlib.contextmanager
+def command_records(record, stage):
+    """Keep supervisor command observations in the existing merge or drain event."""
+    record["commands"] = []
+    token = _CHECK_RECORD.set((record, stage))
+    try:
+        yield
+    finally:
+        _CHECK_RECORD.reset(token)
+
+
+def pending_commands():
+    """Completed drain commands available before its end event is written."""
+    context = _CHECK_RECORD.get()
+    return context[0]["commands"] if context else []
+
+
+def run_in(name, command, tree, label, tail=1, tails=None, kinds=None, log=None, timeout=None,
+           observation=None):
     """Run one named command in `tree`. Return None or a reason; a pass adds its last line to `tails`.
     `kinds` collects (name, "timeout", "unrunnable" for exit 126 or 127, or "failed")."""
     if timeout is None:
         timeout = command_timeout(name, tree)
     started = time.time()
-    code, out = common.run_shell(command, tree, timeout, name=name)
+    def observe(outcome, output, seconds):
+        # A selected module is not an executed test. Only use an explicit summary.
+        counts = re.findall(r"(?:^Ran (\d+) tests?\b|^(\d+) tests? in \d+ modules\b)", output, re.M)
+        item = dict(observation, outcome=outcome, seconds=seconds,
+                    tests=int(next(filter(None, counts[-1]))) if counts else None)
+        _CHECK_RECORD.get()[0]["commands"].append(item)
+    code, out = common.run_shell(command, tree, timeout, name=name,
+                                 **({"observe": observe} if observation is not None else {}))
     if log:
         with open(log, "a") as f:
             f.write("$ %s\n%s%s" % (command, out, "" if out.endswith("\n") or not out else "\n"))
@@ -338,7 +365,8 @@ def run_in(name, command, tree, label, tail=1, tails=None, kinds=None, log=None,
         tails.append("%s command passed: %s" % (name, (out.strip().splitlines() or ["no output"])[-1]))
 
 
-def run_tests(project, sha, command, tail=1, check="", overlay=None, prepare="", tails=None, kinds=None, log=None, where=None, test_name="Test", test_timeout=None):
+def run_tests(project, sha, command, tail=1, check="", overlay=None, prepare="", tails=None, kinds=None, log=None, where=None, test_name="Test", test_timeout=None,
+              reason="", selected=(), test_category=None):
     """Run the Prepare, Test and Check commands, in that order, in a fresh detached worktree
     at sha. overlay=(folder, paths) first copies those files in. Return None or a reason;
     `tails` collects the last line of each passing Test and Check command. `log` is a file
@@ -356,10 +384,18 @@ def run_tests(project, sha, command, tail=1, check="", overlay=None, prepare="",
         for name, cmd in (("Prepare", prepare), (test_name, command), ("Check", check)):
             if cmd:
                 common.wait_for_disk(project)
+            observation = None
+            if cmd and (context := _CHECK_RECORD.get()) is not None:
+                record, stage = context
+                category = test_category if name == test_name and test_category else name
+                observation = dict(stage=stage, head=sha, category=category, command=cmd,
+                                   reason=reason, selected=list(selected))
             if cmd and (failure := run_in(name, cmd, tree, sha[:10], tail, tails if name != "Prepare" else None, kinds, log,
                                          timeout=test_timeout if name == test_name and test_timeout is not None
-                                         else command_timeout(name, project))):
+                                         else command_timeout(name, project), observation=observation)):
                 return failure
+        if (context := _CHECK_RECORD.get()) is not None:
+            context[0]["check_tree_clean"] = not git(["status", "--porcelain"], cwd=tree).strip()
         return None
 
 
@@ -434,7 +470,8 @@ def failing_modules(project, sha, names):
 def merge(issue, branch, verdict_text, project="."):
     with common.timed("step", project, issue=issue, step="merge") as end:
         try:
-            result = _merge(issue, branch, verdict_text, project)
+            with command_records(end, "merge"):
+                result = _merge(issue, branch, verdict_text, project)
         except Exception as e:  # fail closed: a refusal, never a traceback
             result = _refuse("merge-error", str(e) or type(e).__name__)
         end["outcome"] = "merged" if result.ok else "refused"
@@ -473,21 +510,47 @@ def _merge_head(issue, branch, verdict_text, project, settings, head):
                        "workflow" if stop.startswith("workflow file") else
                        "settings" if stop.startswith("settings file") else "dependency", stop, park=True)
     # Without the writer's test list, changed files alone may miss the issue's tests.
-    full_suite = not any(is_test_module(path) for path in locked) or full_suite_due(project, settings)
-    command, description = targeted_command(settings, project, "origin/" + loop, locked, sha)
+    has_locks = any(is_test_module(path) for path in locked)
+    full_suite = not has_locks or full_suite_due(project, settings)
+    selected = []
+    command, description = targeted_command(settings, project, "origin/" + loop, locked, sha, selected=selected)
     full_suite = full_suite or command == settings["Test command"]
     if full_suite:
         command = settings["Test command"]
-        if not description.startswith("Test command: full suite"):
-            why = "merge cadence" if locked else "no locked test modules"
-            description = "Test command: full suite (%s)\n%s" % (why, description)
+        why = ("no selectable Test files command" if "{files}" not in settings["Test files command"] else
+               "no locked test modules" if not has_locks else
+               "selection cap" if len(selected) > TARGETED_MODULE_CAP else "merge cadence")
+        description = "Test command: full suite (%s)\n%s" % (why, description)
     common.say("Merge tests: " + description.replace("\n", "; "))
     kinds = []
     log = ".loop/logs/%s-merge.log" % issue
     baseline_log = ".loop/logs/%s-merge-baseline.log" % issue
-    if failure := run_tests(project, sha, command, kinds=kinds,
-                            check=settings["Check command"], prepare=settings["Prepare command"],
-                            log=os.path.join(project, log)):
+    # Retry only the API work when the last completed attempt checked these same inputs.
+    record = _CHECK_RECORD.get()[0]
+    clean_state = common.check_pass_state(project, settings)
+    state = dict(clean_state) if clean_state else None
+    if state is not None:
+        state.update(candidate=sha, base=git(["rev-parse", "origin/" + loop], cwd=project),
+                     selection=selected, description=description, test_command=command,
+                     cache=common.build_env().get("LOOP_CACHE_DIR", ""),
+                     runtime=common.build_env().get("LOOP_TMPDIR", ""), timeout=TEST_TIMEOUT,
+                     locks=sorted(set(locked)))
+    previous = next((e for e in reversed(status.read_events(project))
+                     if e.get("issue") == issue and e.get("kind") == "step"
+                     and e.get("step") == "merge" and e.get("phase") == "end"), {})
+    reused = bool(state and previous.get("check_state") == state and previous.get("checks_passed")
+                  and previous.get("check_tree_clean"))
+    record.update(check_state=state, checks_reused=reused, checks_passed=False)
+    if reused:
+        record["check_tree_clean"] = True
+        common.say("Merge tests: reusing the matching clean pass")
+    failure = None if reused else run_tests(
+        project, sha, command, kinds=kinds, check=settings["Check command"],
+        prepare=settings["Prepare command"], log=os.path.join(project, log),
+        test_category="Test" if full_suite else "Test files", reason=description,
+        selected=() if full_suite else selected)
+    record["checks_passed"] = not failure and state is not None and common.check_pass_state(project, settings) == clean_state
+    if failure:
         issue_report = failure_report(project, log, "Issue branch")
         if kinds and kinds[0][0] == "Test":
             modules = failing_modules(project, sha, issue_report.modules)
@@ -499,7 +562,10 @@ def _merge_head(issue, branch, verdict_text, project, settings, head):
             # An issue-only module has no baseline to run; an empty selection must not run the full suite.
             baseline_failure = run_tests(project, baseline, baseline_command if selected or not targeted else "",
                                          prepare=settings["Prepare command"], kinds=(baseline_kinds := []),
-                                         log=os.path.join(project, baseline_log))
+                                         log=os.path.join(project, baseline_log),
+                                         test_category="Test files" if targeted else "Test",
+                                         reason="failure baseline: selected failing modules" if targeted else
+                                         "failure baseline: no selectable failing modules", selected=selected if targeted else ())
             shared = ""
             if baseline_failure:
                 baseline_report = failure_report(project, baseline_log, "Loop branch")
