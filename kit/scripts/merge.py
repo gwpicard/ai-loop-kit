@@ -318,7 +318,7 @@ def command_timeout(name, project):
 @contextlib.contextmanager
 def command_records(record, stage):
     """Keep supervisor command observations in the existing merge or drain event."""
-    record["commands"] = []
+    record.setdefault("commands", [])
     token = _CHECK_RECORD.set((record, stage))
     try:
         yield
@@ -471,6 +471,8 @@ def failing_modules(project, sha, names):
 
 def merge(issue, branch, verdict_text, project="."):
     with common.timed("step", project, issue=issue, step="merge") as end:
+        for key in ("check_state", "checks_reused", "checks_passed", "check_tree_clean"):
+            end.pop(key, None)
         try:
             with command_records(end, "merge"):
                 result = _merge(issue, branch, verdict_text, project)
