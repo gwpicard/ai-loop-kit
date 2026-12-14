@@ -27,6 +27,19 @@ older than the one the project was set up with (recorded in
 
 `<plugin>` below is the installed plugin folder (holding `bin/`).
 
+## Comparing workflow changes
+
+Keep the released runner fixed while building a candidate. Record the exact
+runner, candidate and fixture revisions, approved contract, oracle, role
+configuration, settings, tools, permissions and limits in the issue or pull
+request. See the comparison procedure in `CONTRIBUTING.md`.
+
+Use existing fixtures and command traces first. Fake-agent runs establish
+orchestration behaviour; model-judgement claims need a separately budgeted
+comparison with matching tasks, models and tools, plus independent inspection
+of actual outcomes. Keep missing evidence explicit. A candidate runner needs
+an isolated fixture run before promotion, and the person decides its release.
+
 ## Upgrading
 
 Every release that changes what a project holds ships its migration in setup.
