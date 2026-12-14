@@ -17,14 +17,26 @@ pull request. The kit should stay small enough to read in one sitting.
 
 ## Run the checks
 
-From the repository root:
+During development, select the affected modules from the repository root:
+
+    python3 kit/tests/run.py kit/tests/test_loop.py
+
+In a loop build, run the released plugin's `bin/loop check` to select the
+locked and changed tests and their importers. Keep the full suite for the
+integration and release checks:
 
     tests/run-all.sh
 
-This runs the kit's tests in parallel (`python3 kit/tests/run.py`, about 100
-seconds) and then the house rules (`sh tests/house-rules.sh`). Both must pass.
+This runs the kit's tests in parallel (`python3 kit/tests/run.py`) and then
+the house rules (`sh tests/house-rules.sh`). Both must pass.
 The tests use a fake `gh` and a fake `claude`, so they need no network and no
 account.
+
+Reuse fixture classes or functions without test methods. `unittest` discovers
+imported test classes even under private aliases, and also discovers inherited
+test methods in subclasses. Give deliberate environment variants explicit
+test methods that call shared assertions. `python3 kit/tests/run.py --help`
+describes the runner and fixture conventions.
 
 ## House rules
 

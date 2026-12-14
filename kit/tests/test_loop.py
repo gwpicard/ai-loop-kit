@@ -114,7 +114,19 @@ class Base(unittest.TestCase):
             return loop.run(self.work)
 
 
-class LoopTest(Base):
+class LoopFixture(Base):
+    """An in-process loop world without test methods."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.work, ".loop"))
+        write_settings(os.path.join(self.work, "loop.json"), AGENTS)
+        mock.patch.object(common, "restore_loop_branch").start()
+        mock.patch.object(loop, "sync_default").start()
+        mock.patch.object(loop, "drain").start()
+
+
+class LoopTest(LoopFixture):
     def test_command_allows_unknown_runtime_files_before_reading_settings(self):
         from pathlib import Path
         from kit.tests.test_setup_legacy_refusal import KIT, snapshot
@@ -170,14 +182,6 @@ class LoopTest(Base):
             self.assertEqual(f.read(), "2")
         with open(os.path.join(self.work, ".loop/events.jsonl")) as f:
             self.assertEqual([json.loads(l)["kind"] for l in f], ["disk-wait", "crashed"])
-
-    def setUp(self):
-        super().setUp()
-        os.makedirs(os.path.join(self.work, ".loop"))
-        write_settings(os.path.join(self.work, "loop.json"), AGENTS)
-        mock.patch.object(common, "restore_loop_branch").start()
-        mock.patch.object(loop, "sync_default").start()
-        mock.patch.object(loop, "drain").start()
 
     def test_unknown_settings_are_refused_before_the_loop_starts(self):
         write_settings(os.path.join(self.work, "loop.json"), "Defect rounds: 2\nFuture-key: yes\n## Other\nNot a setting: ignored\n", append=True)

@@ -11,6 +11,12 @@ A module with many tests is split into shards (a shard is a process running a
 share of that module's tests), so one slow module does not set the total time.
 Prints one line per module and a summary. Exits non-zero if any test fails.
 Standard library only.
+
+Reuse fixtures through classes or functions without test methods. unittest
+discovers imported TestCase classes even under private aliases, and discovers
+inherited test methods in subclasses. Import only the helpers, or import the
+module rather than a class that contains tests. Give an intentional environment
+variant its own test method calling shared assertions.
 """
 import atexit
 import collections
